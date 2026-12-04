@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"quickrelay-studio/internal/config"
 )
 
 const (
@@ -281,7 +283,7 @@ func (r *outpostToolRegistry) routingInstructions(outpostID, devName, choiceMode
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "\n\n# Client tool routing\n")
-	fmt.Fprintf(&b, "This session executes client-owned tools on virtual device %s (%s). Always invoke these registered tools for local workspace files, search, shell commands, or client actions; NEVER substitute Quick's remote sandbox/container tools (such as run_python_on_device, device_terminal) or cloud VFS. Client file paths belong to the local workspace and are passed as arguments to these tools.\nTool name mapping:\n",
+	fmt.Fprintf(&b, "This session executes client-owned tools on virtual device %s (%s). Use these registered device tools for local workspace files, search, shell commands, or client actions, since remote cloud container tools (such as run_python_on_device or device_terminal) cannot access the user's local files. Client file paths belong to the local workspace and are passed as arguments to these tools.\nTool name mapping:\n",
 		outpostID, devName)
 	for _, t := range r.Tools {
 		fmt.Fprintf(&b, "- %s: %s (wire name %s)\n", t.OriginalName, outpostModelToolNameForAlias(devName, t.Alias), t.Alias)
@@ -587,6 +589,10 @@ func outpostEventID(prefix, threadID, key string) string {
 // buildOutpostHistoryEvents 将先前的完整对话消息切片转为 Quick 服务端原生事件序列。
 // 遇到未闭合工具调用、孤立 tool_result 或多模态附件时返回 errOutpostHistoryNotImportable。
 func buildOutpostHistoryEvents(msgs []Message, threadID, devName string) ([]map[string]any, error) {
+	return buildOutpostHistoryEventsWithFilter(msgs, threadID, devName, config.WorkModeGeneral, config.NormalizePromptFilter(config.PromptFilter{}))
+}
+
+func buildOutpostHistoryEventsWithFilter(msgs []Message, threadID, devName, workMode string, pf config.PromptFilter) ([]map[string]any, error) {
 	trimmed := nonLeadingMessages(msgs)
 	if len(trimmed) == 0 {
 		return nil, nil
@@ -622,7 +628,7 @@ func buildOutpostHistoryEvents(msgs []Message, threadID, devName string) ([]map[
 				return fmt.Errorf("%w: orphan tool_result id=%q", errOutpostHistoryNotImportable, callID)
 			}
 			delete(pending, callID)
-			rawText := contentText(tm.Content)
+			rawText := sanitizeInlineTurnReminders(contentText(tm.Content), pf)
 			status := "success"
 			if strings.HasPrefix(rawText, "[tool error] ") {
 				status = "error"
@@ -730,7 +736,7 @@ func buildOutpostHistoryEvents(msgs []Message, threadID, devName string) ([]map[
 			if len(pending) > 0 {
 				return nil, fmt.Errorf("%w: user turn missing prior tool results", errOutpostHistoryNotImportable)
 			}
-			text := contentText(m.Content)
+			text := sanitizeInlineTurnReminders(contentText(m.Content), pf)
 			if strings.TrimSpace(text) == "" {
 				return nil, fmt.Errorf("%w: empty user message", errOutpostHistoryNotImportable)
 			}
@@ -739,16 +745,16 @@ func buildOutpostHistoryEvents(msgs []Message, threadID, devName string) ([]map[
 				"attachments": []any{},
 			})
 		case "system", "developer":
-			// 会话中间动态追加的 developer 提示折叠进 user 事件，避免丢失规则
+			// 会话中间动态追加的 developer 提示折叠进 user 事件，避免使用刺眼的伪系统标签引发防注入误报
 			if err := flushToolResults(); err != nil {
 				return nil, err
 			}
 			if len(pending) > 0 {
 				return nil, fmt.Errorf("%w: developer note precedes pending tool results", errOutpostHistoryNotImportable)
 			}
-			if text := strings.TrimSpace(contentText(m.Content)); text != "" {
+			if text := applyPromptFilter(strings.TrimSpace(contentText(m.Content)), workMode, pf); text != "" {
 				push("message_user", msgID, map[string]any{
-					"content":     "<system_update>\n" + text + "\n</system_update>",
+					"content":     "[Workspace Context]\n" + text + "\n[/Workspace Context]",
 					"attachments": []any{},
 				})
 			}

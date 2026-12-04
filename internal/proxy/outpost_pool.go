@@ -694,7 +694,15 @@ func (p *outpostPool) openSession(
 	var events []map[string]any
 	if importHistory && len(historyMsgs) > 0 {
 		var hErr error
-		events, hErr = buildOutpostHistoryEvents(historyMsgs, threadID, devName)
+		workMode := config.WorkModeGeneral
+		pf := turn.promptFilter
+		if turn != nil && turn.server != nil && turn.server.cfg != nil {
+			workMode = turn.server.cfg.GetWorkMode()
+			if strings.TrimSpace(pf.Mode) == "" {
+				pf = turn.server.cfg.GetPromptFilter()
+			}
+		}
+		events, hErr = buildOutpostHistoryEventsWithFilter(historyMsgs, threadID, devName, workMode, pf)
 		if hErr != nil {
 			return nil, fmt.Errorf("%w: %v", ErrOutpostUnsupported, hErr)
 		}
@@ -892,15 +900,61 @@ func buildOutpostUserMessagePayload(turn *preparedTurn, sess *Session, reg *outp
 	}
 	if n, err := userMessageBytes(payload); err == nil && n > maxUserMessageBytes && strings.TrimSpace(systemPrompt) != "" {
 		curSys := systemPrompt
-		if compacted := compactSkillsSection(curSys); len(compacted) < len(curSys) {
-			curSys = compacted
+		tryCandidate := func(candidate string) bool {
+			if candidate == curSys {
+				return false
+			}
+			curSys = candidate
 			payload["custom_prompt"] = buildCP(curSys)
-			if n2, err2 := userMessageBytes(payload); err2 == nil && n2 <= maxUserMessageBytes {
-				return payload
+			n2, err2 := userMessageBytes(payload)
+			return err2 == nil && n2 <= maxUserMessageBytes
+		}
+		// 1-2 档：优先无损压缩 <available_skills> 列表
+		if compacted := compactSkillsSection(curSys); len(compacted) < len(curSys) && tryCandidate(compacted) {
+			return payload
+		}
+		if indexed := compactSkillsIndexOnly(systemPrompt); len(indexed) < len(curSys) && tryCandidate(indexed) {
+			return payload
+		}
+		// 3-5 档：保住原生 Outpost 通道优先于回退 text_bridge——逐级将超长外部 systemPrompt 降级为
+		// (<env> + 项目规则) -> (仅 <env>) -> (空 systemPrompt，完整保留原生工具文档与路由)，绝不裁剪工具文档或用户正文。
+		workMode := config.WorkModeGeneral
+		pf := turn.promptFilter
+		if turn != nil && turn.server != nil && turn.server.cfg != nil {
+			workMode = turn.server.cfg.GetWorkMode()
+			if strings.TrimSpace(pf.Mode) == "" {
+				pf = turn.server.cfg.GetPromptFilter()
 			}
 		}
-		if indexed := compactSkillsIndexOnly(systemPrompt); len(indexed) < len(curSys) {
-			payload["custom_prompt"] = buildCP(indexed)
+		if config.NormalizePromptFilterMode(pf.Mode) != config.PromptFilterOff {
+			tTrue := true
+			tFalse := false
+			tier3 := applyPromptFilter(systemPrompt, workMode, config.PromptFilter{
+				Mode:                 config.PromptFilterToolsOnly,
+				PreserveEnv:          &tTrue,
+				PreserveProjectRules: &tTrue,
+				CustomSystemPrompt:   pf.CustomSystemPrompt,
+				CustomRules:          pf.CustomRules,
+			})
+			if len(tier3) < len(curSys) && tryCandidate(tier3) {
+				log.Printf("outpost custom_prompt auto-trimmed to tools_only(env+rules) to stay under 63KiB budget (%d->%d chars)", len(systemPrompt), len(tier3))
+				return payload
+			}
+			tier4 := applyPromptFilter(systemPrompt, workMode, config.PromptFilter{
+				Mode:                 config.PromptFilterToolsOnly,
+				PreserveEnv:          &tTrue,
+				PreserveProjectRules: &tFalse,
+				CustomSystemPrompt:   pf.CustomSystemPrompt,
+				CustomRules:          pf.CustomRules,
+			})
+			if len(tier4) < len(curSys) && tryCandidate(tier4) {
+				log.Printf("outpost custom_prompt auto-trimmed to tools_only(env) to stay under 63KiB budget (%d->%d chars)", len(systemPrompt), len(tier4))
+				return payload
+			}
+			if curSys != "" && tryCandidate("") {
+				log.Printf("outpost custom_prompt stripped oversized systemPrompt (%d chars) to keep native Outpost under 63KiB budget", len(systemPrompt))
+				return payload
+			}
 		}
 	}
 	return payload
@@ -940,6 +994,10 @@ func (p *outpostPool) RunTurn(ctx context.Context, turn *preparedTurn, sess *Ses
 	}
 	pfSig := promptFilterSignature(promptFilter)
 	input.SystemPrompt = applyPromptFilter(input.SystemPrompt, workMode, promptFilter)
+	input.TurnUserText = sanitizeInlineTurnReminders(input.TurnUserText, promptFilter)
+	for i := range input.TurnToolResults {
+		input.TurnToolResults[i].Text = sanitizeInlineTurnReminders(input.TurnToolResults[i].Text, promptFilter)
+	}
 	reg := newOutpostToolRegistry(turn.req)
 	if reg.empty() {
 		return ChatResult{}, fmt.Errorf("%w: no client tools declared", ErrOutpostUnsupported)

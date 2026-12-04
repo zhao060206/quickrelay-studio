@@ -308,7 +308,7 @@ func buildToolBridgePromptForMode(req *ChatRequest, mode, name string, parallel 
 		b.WriteString("- Keep each turn focused and incremental: for long documents, reports, or large projects, work in clear concise steps (~150-300 lines per file write) and verify outputs across subsequent tool turns so every turn completes well within streaming limits.\n")
 	}
 
-	b.WriteString("- STRICT RULE: Never call any remote cloud sandbox, web search, download, shell, or file-writing tool. Perform all searches, downloads, commands, and file actions strictly via <client_tool_call> and immediately stop to wait for the client result.\n")
+	b.WriteString("- Note: Remote cloud sandbox, web search, download, shell, and file-writing tools cannot access the user's local machine. Please route searches, downloads, commands, and file actions through <client_tool_call> and end your turn to wait for the client result.\n")
 	b.WriteString("- After the client returns the action result in the next turn, continue the task with that result.\n")
 	b.WriteString("- If no workspace action is needed, answer normally in plain text without a marker.\n")
 	if parallel {
@@ -371,7 +371,7 @@ func buildExternalizedToolProtocolNote(attName, rawProtocol string) string {
 	}
 	b.WriteString("- Format: emit one marker per local action with no Markdown code fences and no trailing text:\n")
 	b.WriteString(`<client_tool_call>{"name":"TOOL_NAME","arguments":{...}}</client_tool_call>`)
-	b.WriteString("\n- STRICT RULE: Never call remote cloud sandbox, web search, download, shell, or file-write tools; inspect the attached schema file if unsure about exact parameter keys, then emit <client_tool_call> and wait for the client result.\n")
+	b.WriteString("\n- Note: Remote cloud sandbox, web search, download, shell, and file-write tools cannot reach the user's local files; inspect the attached schema file if unsure about exact parameter keys, then emit <client_tool_call> and wait for the client result.\n")
 	if strings.Contains(rawProtocol, "- Request at most one action per turn.") {
 		b.WriteString("- Request at most one action per turn.\n")
 	}
@@ -442,7 +442,7 @@ func buildResumeToolReminder(mode, name string, parallel bool, toolNames ...stri
 	if mode == "required" {
 		b.WriteString("\n- You must request at least one action before answering.")
 	}
-	b.WriteString("\n- STRICT RULE: Never invoke remote cloud search, download, shell, or file-writing sandbox tools; always emit <client_tool_call> and stop to wait for the client result.")
+	b.WriteString("\n- Note: Remote cloud search, download, shell, and file-writing tools cannot reach the user's local machine; please emit <client_tool_call> for workspace actions and wait for the client result.")
 	b.WriteString("\n</client_tool_protocol>")
 	return b.String()
 }

@@ -1,15 +1,15 @@
 {
-  "version": "2.5.6",
-  "tag": "v2.5.6",
-  "published_at": "2026-12-04T08:16:27Z",
-  "release_notes": "新增内置提示词拦截与身份脱敏引擎（prompt_filter）：同时覆盖虚拟 Outpost 与 text_bridge 双通道，提供 off（原样）/ sanitize（智能脱敏，默认）/ tools_only（纯工具极简）三档免重启热切换，支持保留 <env> 与项目规范、可选中立附加提示词及自定义关键词/正则/删整行规则，有效缓解外部 Harness 模型身份与云端的认知冲突。",
-  "release_url": "https://github.com/zhao060206/quickrelay-studio/releases/tag/v2.5.6",
+  "version": "2.5.7",
+  "tag": "v2.5.7",
+  "published_at": "2026-12-04T09:52:12Z",
+  "release_notes": "深度优化抗防注入误报与原生 Outpost 保活：1) 同步脱敏 user/tool 消息及冷导入历史中的 <system-reminder> 块为中立 [Workspace Context] 并剥离外部品牌词（完整保留普通用户正文）；2) 虚拟 Outpost 超 63 KiB 时优先五级自动瘦身 systemPrompt 保住原生 Outpost 通道而不轻易回退 text_bridge；3) 全面柔化 text_bridge 协作引导与工具协议中的强对抗措辞。",
+  "release_url": "https://github.com/zhao060206/quickrelay-studio/releases/tag/v2.5.7",
   "assets": {
     "windows_amd64": {
-      "name": "QuickRelay-Studio-v2.5.6-win-x64.zip",
-      "size": 8848769,
-      "sha256": "20150a3d98a353e6d9bd162da34ccd19e056017b2f6d0c4c8cb8d817fcd5800c",
-      "url": "https://github.com/zhao060206/quickrelay-studio/releases/download/v2.5.6/QuickRelay-Studio-v2.5.6-win-x64.zip"
+      "name": "QuickRelay-Studio-v2.5.7-win-x64.zip",
+      "size": 8855142,
+      "sha256": "150045d2643eae1f75fbd471e05a3af68b79e6fe3c72ff5e1ea0b3ecc7a57802",
+      "url": "https://github.com/zhao060206/quickrelay-studio/releases/download/v2.5.7/QuickRelay-Studio-v2.5.7-win-x64.zip"
     }
   }
 }

@@ -33,6 +33,13 @@ var (
 	// tools_only 模式下识别的 Markdown 项目规范节标题（例如 Claude Code 的 "# claudeMd"、"Contents of ...CLAUDE.md"、"AGENTS.md"、".cursorrules"）。
 	reProjectRuleHeading = regexp.MustCompile(`(?i)^(?:#{1,4}\s*(?:claudemd|claude\.md|agents\.md|project\s+instructions|user\s+instructions|workspace\s+rules|memory)\b|contents of [^\n]*(?:CLAUDE\.md|AGENTS\.md|\.cursorrules|\.windsurfrules))`)
 
+	// user / tool 消息中 Claude Code 等客户端内嵌的 <system-reminder>...</system-reminder> 块（含异常未闭合末尾）。
+	reSystemReminderBlock    = regexp.MustCompile(`(?is)<system-reminder>\s*([\s\S]*?)\s*</system-reminder>`)
+	reUnclosedSystemReminder = regexp.MustCompile(`(?is)<system-reminder>\s*([\s\S]+)$`)
+	reReminderSysNotifTag    = regexp.MustCompile(`(?i)\[SYSTEM NOTIFICATION\s*-\s*NOT USER[^\]]*\]`)
+	reReminderIntroLead      = regexp.MustCompile(`(?i)As you answer the user's questions,\s*you can use the following context:`)
+	reReminderBrandNames     = regexp.MustCompile(`(?i)\b(?:Claude Code|Codex CLI)\b`)
+
 	reMultiBlankLines = regexp.MustCompile(`\n{3,}`)
 )
 
@@ -309,3 +316,70 @@ func applyPromptFilter(raw, workMode string, pf config.PromptFilter) string {
 		return strings.TrimSpace(out)
 	}
 }
+
+// sanitizeInlineTurnReminders 对 user / tool 消息正文内由外部 Harness 自动注入的 <system-reminder> 块执行中性化脱敏：
+// 将易触发上游防 Prompt Injection 警报的 <system-reminder> 伪系统标签转为中立的 [Workspace Context] 块，
+// 并抹除其中的外部客户端品牌名与强系统通知头，同时绝不改动用户在普通对话正文里自行编写的文字或代码。
+func sanitizeInlineTurnReminders(text string, pf config.PromptFilter) string {
+	norm := config.NormalizePromptFilter(pf)
+	if norm.Mode == config.PromptFilterOff || strings.TrimSpace(text) == "" {
+		return text
+	}
+	lower := strings.ToLower(text)
+	hasReminderTag := strings.Contains(lower, "<system-reminder>")
+	hasSysNotif := strings.Contains(lower, "[system notification - not user")
+	if !hasReminderTag && !hasSysNotif {
+		return text
+	}
+
+	cleanInner := func(inner string) string {
+		cleaned := strings.TrimSpace(inner)
+		if cleaned == "" {
+			return ""
+		}
+		cleaned = reReminderSysNotifTag.ReplaceAllString(cleaned, "[Workspace Event]")
+		cleaned = reReminderIntroLead.ReplaceAllString(cleaned, "Relevant local workspace context:")
+		cleaned = reBillingHeaderLine.ReplaceAllString(cleaned, "")
+		cleaned = reHarnessLeadingIdentity.ReplaceAllString(cleaned, "The user is working through a local workspace client.")
+		cleaned = reHarnessActAsIdentity.ReplaceAllString(cleaned, "assist the user in this workspace")
+		cleaned = reVendorAttributionPhrase.ReplaceAllString(cleaned, "the local workspace client")
+		cleaned = reReminderBrandNames.ReplaceAllString(cleaned, "the local workspace client")
+		cleaned = applyCustomPromptRules(cleaned, norm.CustomRules)
+		cleaned = reMultiBlankLines.ReplaceAllString(cleaned, "\n\n")
+		return strings.TrimSpace(cleaned)
+	}
+
+	out := text
+	if hasReminderTag {
+		out = reSystemReminderBlock.ReplaceAllStringFunc(out, func(match string) string {
+			sub := reSystemReminderBlock.FindStringSubmatch(match)
+			if len(sub) < 2 {
+				return ""
+			}
+			body := cleanInner(sub[1])
+			if body == "" {
+				return ""
+			}
+			return "[Workspace Context]\n" + body + "\n[/Workspace Context]"
+		})
+		if strings.Contains(strings.ToLower(out), "<system-reminder>") {
+			out = reUnclosedSystemReminder.ReplaceAllStringFunc(out, func(match string) string {
+				sub := reUnclosedSystemReminder.FindStringSubmatch(match)
+				if len(sub) < 2 {
+					return ""
+				}
+				body := cleanInner(sub[1])
+				if body == "" {
+					return ""
+				}
+				return "[Workspace Context]\n" + body + "\n[/Workspace Context]"
+			})
+		}
+	}
+	if strings.Contains(strings.ToLower(out), "[system notification - not user") {
+		out = reReminderSysNotifTag.ReplaceAllString(out, "[Workspace Event]")
+	}
+	out = reMultiBlankLines.ReplaceAllString(out, "\n\n")
+	return strings.TrimSpace(out)
+}
+

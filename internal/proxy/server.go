@@ -616,9 +616,9 @@ func (s *Server) prepareTurn(r *http.Request, req *ChatRequest, protocol, endpoi
 				return nil, dErr
 			}
 			if dErr == nil && (hasVisibleText(deltaFormatted.Full) || len(deltaImages) > 0 || deltaGuide != "") {
-				promptText = deltaFormatted.Full
-				promptHistory = deltaFormatted.History
-				promptCurrent = deltaFormatted.Current
+				promptText = sanitizeInlineTurnReminders(deltaFormatted.Full, promptFilter)
+				promptHistory = sanitizeInlineTurnReminders(deltaFormatted.History, promptFilter)
+				promptCurrent = sanitizeInlineTurnReminders(deltaFormatted.Current, promptFilter)
 				promptCurrentIsTool = deltaFormatted.CurrentIsTool
 				if !isCompact {
 					images = deltaImages
@@ -740,9 +740,9 @@ func (t *preparedTurn) loadFull() error {
 	if err != nil {
 		return err
 	}
-	t.fullPrompt = fp.Full
-	t.fullHistory = fp.History
-	t.fullCurrentTurn = fp.Current
+	t.fullPrompt = sanitizeInlineTurnReminders(fp.Full, t.promptFilter)
+	t.fullHistory = sanitizeInlineTurnReminders(fp.History, t.promptFilter)
+	t.fullCurrentTurn = sanitizeInlineTurnReminders(fp.Current, t.promptFilter)
 	t.fullCurrentIsTool = fp.CurrentIsTool
 	t.fullImages = imgs
 	t.fullLoaded = true
@@ -1145,7 +1145,7 @@ func (t *preparedTurn) runChat(onEvent EventFunc, streamProgress func() (started
 				if toolSummary := formatToolNamesSummary(collectToolNames(t.req), 480); toolSummary != "" {
 					toolSummaryHint = fmt.Sprintf(" Available local tools: %s.", toolSummary)
 				}
-				correctionHint := fmt.Sprintf("\n\n[IMPORTANT CORRECTION: Your previous attempt invoked a blocked remote cloud tool (%q) and was terminated. Remote cloud sandbox, web search, download, shell, and file-write tools are strictly disabled.%s Perform the required action on the user's local machine by emitting <client_tool_call> from <client_tool_protocol> right now, or answer in plain text without invoking remote tools.]", blockedName, toolSummaryHint)
+				correctionHint := fmt.Sprintf("\n\n[IMPORTANT CORRECTION: Remote cloud tool %q cannot access the user's local workspace.%s Please use <client_tool_call> from <client_tool_protocol> for local workspace actions, or reply directly in plain text if no local action is needed.]", blockedName, toolSummaryHint)
 				t.in.Prompt += correctionHint
 				if strings.TrimSpace(t.in.CurrentTurn) != "" {
 					t.in.CurrentTurn += correctionHint
