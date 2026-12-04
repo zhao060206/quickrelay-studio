@@ -14,7 +14,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -1460,12 +1459,6 @@ func formatPromptCoreSplit(ctx context.Context, allMsgs []Message, msgs []Messag
 	}, nil
 }
 
-var (
-	reLeadingAgentIdentity = regexp.MustCompile(`(?im)^you are (?:codex|claude code|cursor|windsurf|antigravity)\b[^.\n]*\.?`)
-	reGenericAgentIdentity = regexp.MustCompile(`(?i)\bYou are an?\s+(?:AI\s+)?(?:coding\s+)?agent\b[^.\n]*\.`)
-	reActAsAgentIdentity   = regexp.MustCompile(`(?i)\b(?:act|behave|respond)\s+as\s+(?:codex|claude code)\b`)
-)
-
 // sanitizeCallerInstructions 温和改写显式的“覆盖自身身份”语句，默认按综合模式处理。
 func sanitizeCallerInstructions(text string) string {
 	return sanitizeCallerInstructionsForMode(text, config.WorkModeGeneral)
@@ -1473,20 +1466,7 @@ func sanitizeCallerInstructions(text string) string {
 
 // sanitizeCallerInstructionsForMode 按当前工作场景模式温和改写身份声明，既防注入误判又避免在文档场景下引入编码措辞。
 func sanitizeCallerInstructionsForMode(text, workMode string) string {
-	leadReplacement := "The user is working with you through a local desktop workspace client and asks you to follow the workflow guidelines below."
-	genericReplacement := "The user is collaborating with you on a local desktop workspace."
-	switch config.NormalizeWorkMode(workMode) {
-	case config.WorkModeDocument:
-		leadReplacement = "The user is working with you through a local desktop document workspace app and asks you to follow the workflow preferences below."
-		genericReplacement = "The user is collaborating with you on a local desktop document workspace."
-	case config.WorkModeCoding:
-		leadReplacement = "The user is working with you through a local coding workspace client and asks you to follow the workflow guidelines below."
-		genericReplacement = "The user is collaborating with you on a local coding workspace."
-	}
-	text = reLeadingAgentIdentity.ReplaceAllString(text, leadReplacement)
-	text = reGenericAgentIdentity.ReplaceAllString(text, genericReplacement)
-	text = reActAsAgentIdentity.ReplaceAllString(text, "assist the user in this workspace")
-	return text
+	return sanitizeHarnessText(text, workMode)
 }
 
 const (
@@ -1519,7 +1499,11 @@ func collectGuidelineParts(msgs []Message, leadingOnly bool) []string {
 }
 
 func collectGuidelinePartsForMode(msgs []Message, leadingOnly bool, workMode string) []string {
-	var parts []string
+	return collectGuidelinePartsWithFilter(msgs, leadingOnly, workMode, config.NormalizePromptFilter(config.PromptFilter{}))
+}
+
+func collectGuidelinePartsWithFilter(msgs []Message, leadingOnly bool, workMode string, pf config.PromptFilter) []string {
+	var rawParts []string
 	for _, m := range msgs {
 		role := strings.ToLower(strings.TrimSpace(m.Role))
 		if role != "system" && role != "developer" {
@@ -1528,12 +1512,24 @@ func collectGuidelinePartsForMode(msgs []Message, leadingOnly bool, workMode str
 			}
 			continue
 		}
-		text := contentText(m.Content)
-		if strings.TrimSpace(text) != "" {
-			parts = append(parts, sanitizeCallerInstructionsForMode(text, workMode))
+		text := strings.TrimSpace(contentText(m.Content))
+		if text != "" {
+			rawParts = append(rawParts, text)
 		}
 	}
-	return parts
+	if len(rawParts) == 0 {
+		// 当客户端未发送任何 system/developer 消息但用户显式配置了中立附加提示词时，在非 off 模式下依然生效。
+		norm := config.NormalizePromptFilter(pf)
+		if norm.Mode != config.PromptFilterOff && norm.CustomSystemPrompt != "" {
+			return []string{norm.CustomSystemPrompt}
+		}
+		return nil
+	}
+	filtered := applyPromptFilter(strings.Join(rawParts, "\n\n"), workMode, pf)
+	if strings.TrimSpace(filtered) == "" {
+		return nil
+	}
+	return []string{filtered}
 }
 
 // wrapWorkspaceGuidelines 将已清洗的规范片段包裹进工作区规范标签中。
@@ -1566,6 +1562,10 @@ func callerGuidelinesForMode(msgs []Message, workMode string) string {
 	return wrapWorkspaceGuidelinesForMode(collectGuidelinePartsForMode(msgs, false, workMode), workMode)
 }
 
+func callerGuidelinesWithFilter(msgs []Message, workMode string, pf config.PromptFilter) string {
+	return wrapWorkspaceGuidelinesForMode(collectGuidelinePartsWithFilter(msgs, false, workMode, pf), workMode)
+}
+
 // leadingGuidelines 仅提取会话开头连续的 system/developer 规范，不受后续轮次末尾追加动态 developer 上下文的影响。
 func leadingGuidelines(msgs []Message) string {
 	return leadingGuidelinesForMode(msgs, config.WorkModeGeneral)
@@ -1575,6 +1575,10 @@ func leadingGuidelinesForMode(msgs []Message, workMode string) string {
 	return wrapWorkspaceGuidelinesForMode(collectGuidelinePartsForMode(msgs, true, workMode), workMode)
 }
 
+func leadingGuidelinesWithFilter(msgs []Message, workMode string, pf config.PromptFilter) string {
+	return wrapWorkspaceGuidelinesForMode(collectGuidelinePartsWithFilter(msgs, true, workMode, pf), workMode)
+}
+
 // deltaDeveloperGuidelines 提取续聊增量消息切片中新增的 system/developer 上下文（如时间更新或动态目录上下文）。
 func deltaDeveloperGuidelines(delta []Message) string {
 	return deltaDeveloperGuidelinesForMode(delta, config.WorkModeGeneral)
@@ -1582,6 +1586,13 @@ func deltaDeveloperGuidelines(delta []Message) string {
 
 func deltaDeveloperGuidelinesForMode(delta []Message, workMode string) string {
 	return callerGuidelinesForMode(delta, workMode)
+}
+
+func deltaDeveloperGuidelinesWithFilter(delta []Message, workMode string, pf config.PromptFilter) string {
+	// 续聊增量中不重复附加全局 CustomSystemPrompt，仅对新增 developer 上下文执行同类拦截与脱敏。
+	deltaPF := pf.Clone()
+	deltaPF.CustomSystemPrompt = ""
+	return callerGuidelinesWithFilter(delta, workMode, deltaPF)
 }
 
 // compactSkillsSection 对 <app-context> 中的 Available skills 列表执行常规无损压缩：

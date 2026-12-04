@@ -16,13 +16,129 @@ import (
 	"quickrelay-studio/internal/version"
 )
 
-// modelAliasMu、workModeMu 与 toolModeMu 分别保护运行时动态更新的映射、工作场景模式与工具模式，
+// modelAliasMu、workModeMu、toolModeMu 与 promptFilterMu 分别保护运行时动态更新的映射、工作场景模式、工具模式与提示词拦截策略，
 // 避免把互斥锁放进 Config 结构体触发按值拷贝锁告警。
 var (
-	modelAliasMu sync.RWMutex
-	workModeMu   sync.RWMutex
-	toolModeMu   sync.RWMutex
+	modelAliasMu   sync.RWMutex
+	workModeMu     sync.RWMutex
+	toolModeMu     sync.RWMutex
+	promptFilterMu sync.RWMutex
 )
+
+const (
+	// PromptFilterOff 关闭内置提示词拦截，原样透传外部 Harness 的系统提示词。
+	PromptFilterOff = "off"
+	// PromptFilterSanitize 智能脱敏模式（默认）：掩盖/改写外部 Harness 模型身份与品牌声明，完整保留工作区环境、项目规则与工具协议。
+	PromptFilterSanitize = "sanitize"
+	// PromptFilterToolsOnly 纯工具极简模式：彻底拦截外部 Harness 默认系统提示词，仅保留工具路由、环境目录摘要与可选项目规范/自定义短指令。
+	PromptFilterToolsOnly = "tools_only"
+)
+
+// PromptFilterRule 表示一条用户自定义的提示词拦截或替换规则。
+type PromptFilterRule struct {
+	Pattern     string `json:"pattern"`
+	Replacement string `json:"replacement,omitempty"`
+	Regex       bool   `json:"regex,omitempty"`
+	DropLine    bool   `json:"drop_line,omitempty"`
+}
+
+// PromptFilter 控制内置提示词拦截与身份脱敏策略（同时作用于 native_outpost 与 text_bridge 双通道）。
+type PromptFilter struct {
+	Mode                 string             `json:"mode,omitempty"`
+	PreserveEnv          *bool              `json:"preserve_env,omitempty"`
+	PreserveProjectRules *bool              `json:"preserve_project_rules,omitempty"`
+	CustomSystemPrompt   string             `json:"custom_system_prompt,omitempty"`
+	CustomRules          []PromptFilterRule `json:"custom_rules,omitempty"`
+}
+
+// NormalizePromptFilterMode 规范化提示词拦截模式；空串或未知值默认返回 sanitize。
+func NormalizePromptFilterMode(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case PromptFilterOff:
+		return PromptFilterOff
+	case PromptFilterToolsOnly:
+		return PromptFilterToolsOnly
+	default:
+		return PromptFilterSanitize
+	}
+}
+
+// ValidatePromptFilter 校验提示词拦截配置及其自定义正则规则的合法性。
+func ValidatePromptFilter(pf PromptFilter) error {
+	switch strings.ToLower(strings.TrimSpace(pf.Mode)) {
+	case "", PromptFilterOff, PromptFilterSanitize, PromptFilterToolsOnly:
+	default:
+		return fmt.Errorf("prompt_filter.mode must be off, sanitize or tools_only")
+	}
+	if len(pf.CustomSystemPrompt) > 8192 {
+		return fmt.Errorf("prompt_filter.custom_system_prompt must not exceed 8192 bytes")
+	}
+	if len(pf.CustomRules) > 64 {
+		return fmt.Errorf("prompt_filter.custom_rules must not exceed 64 rules")
+	}
+	for i, rule := range pf.CustomRules {
+		pat := strings.TrimSpace(rule.Pattern)
+		if pat == "" {
+			return fmt.Errorf("prompt_filter.custom_rules[%d].pattern must not be empty", i)
+		}
+		if len(pat) > 512 {
+			return fmt.Errorf("prompt_filter.custom_rules[%d].pattern must not exceed 512 bytes", i)
+		}
+		if len(rule.Replacement) > 2048 {
+			return fmt.Errorf("prompt_filter.custom_rules[%d].replacement must not exceed 2048 bytes", i)
+		}
+		if rule.Regex {
+			if _, err := regexp.Compile(pat); err != nil {
+				return fmt.Errorf("prompt_filter.custom_rules[%d].pattern invalid regexp: %w", i, err)
+			}
+		}
+	}
+	return nil
+}
+
+// NormalizePromptFilter 规范化提示词拦截配置，补齐默认布尔开关并裁剪首尾空白。
+func NormalizePromptFilter(pf PromptFilter) PromptFilter {
+	out := PromptFilter{
+		Mode:                 NormalizePromptFilterMode(pf.Mode),
+		PreserveEnv:          boolPtr(pf.PreserveEnvEnabled()),
+		PreserveProjectRules: boolPtr(pf.PreserveProjectRulesEnabled()),
+		CustomSystemPrompt:   strings.TrimSpace(pf.CustomSystemPrompt),
+	}
+	if len(pf.CustomRules) > 0 {
+		rules := make([]PromptFilterRule, 0, len(pf.CustomRules))
+		for _, r := range pf.CustomRules {
+			pat := strings.TrimSpace(r.Pattern)
+			if pat == "" {
+				continue
+			}
+			rules = append(rules, PromptFilterRule{
+				Pattern:     pat,
+				Replacement: r.Replacement,
+				Regex:       r.Regex,
+				DropLine:    r.DropLine,
+			})
+		}
+		if len(rules) > 0 {
+			out.CustomRules = rules
+		}
+	}
+	return out
+}
+
+// PreserveEnvEnabled 返回在 tools_only 模式下是否保留 <env> 工作目录环境摘要（默认 true）。
+func (pf PromptFilter) PreserveEnvEnabled() bool {
+	return pf.PreserveEnv == nil || *pf.PreserveEnv
+}
+
+// PreserveProjectRulesEnabled 返回在 tools_only 模式下是否保留 CLAUDE.md / AGENTS.md 等项目规范（默认 true）。
+func (pf PromptFilter) PreserveProjectRulesEnabled() bool {
+	return pf.PreserveProjectRules == nil || *pf.PreserveProjectRules
+}
+
+// Clone 返回 PromptFilter 的深拷贝副本，避免跨 goroutine 共享切片或指针。
+func (pf PromptFilter) Clone() PromptFilter {
+	return NormalizePromptFilter(pf)
+}
 
 const (
 	// ToolModeAuto 为默认自适应工具模式（AIDP + 有效 TenantURL + 无多模态附件时优先走虚拟 Outpost 原生工具，不支持时无缝回退文本桥）。
@@ -221,9 +337,10 @@ type Config struct {
 	OAuth              OAuth             `json:"oauth"`
 	WebUI            WebUI      `json:"webui"`
 	Usage            Usage      `json:"usage"`
-	WorkMode         string     `json:"work_mode,omitempty"`
-	Guardrails       Guardrails `json:"guardrails"`
-	Updater          Updater    `json:"updater"`
+	WorkMode         string       `json:"work_mode,omitempty"`
+	Guardrails       Guardrails   `json:"guardrails"`
+	PromptFilter     PromptFilter `json:"prompt_filter"`
+	Updater          Updater      `json:"updater"`
 
 	// Path is the absolute config file path; not serialized.
 	Path string `json:"-"`
@@ -276,6 +393,13 @@ func Default() Config {
 			NoToolMaxCap:       boolPtr(true),
 			PreserveEnvSummary: boolPtr(true),
 		},
+		PromptFilter: PromptFilter{
+			Mode:                 PromptFilterSanitize,
+			PreserveEnv:          boolPtr(true),
+			PreserveProjectRules: boolPtr(true),
+			CustomSystemPrompt:   "",
+			CustomRules:          nil,
+		},
 		Updater: Updater{
 			Repo:         version.DefaultRepo,
 			Mode:         "auto",
@@ -327,6 +451,7 @@ func (c *Config) FileValues() Config {
 	value.ModelAliases = c.GetModelAliases()
 	value.WorkMode = c.GetWorkMode()
 	value.ToolMode = c.GetToolMode()
+	value.PromptFilter = c.GetPromptFilter()
 	if c.originalDatabase != "" && c.Database == c.resolvedDatabase {
 		value.Database = c.originalDatabase
 	}
@@ -373,6 +498,27 @@ func (c *Config) SetWorkMode(mode string) {
 	workModeMu.Lock()
 	defer workModeMu.Unlock()
 	c.WorkMode = norm
+}
+
+// GetPromptFilter 线程安全地读取当前生效的提示词拦截配置副本。
+func (c *Config) GetPromptFilter() PromptFilter {
+	if c == nil {
+		return NormalizePromptFilter(PromptFilter{})
+	}
+	promptFilterMu.RLock()
+	defer promptFilterMu.RUnlock()
+	return c.PromptFilter.Clone()
+}
+
+// SetPromptFilter 线程安全地更新运行时提示词拦截配置，立即对后续请求生效。
+func (c *Config) SetPromptFilter(pf PromptFilter) {
+	if c == nil {
+		return
+	}
+	norm := NormalizePromptFilter(pf)
+	promptFilterMu.Lock()
+	defer promptFilterMu.Unlock()
+	c.PromptFilter = norm
 }
 
 // LookupModelAlias 线程安全地按小写名称查询运行时自定义的模型路由别名。
@@ -553,6 +699,7 @@ func applyDefaults(c *Config) {
 	if c.Guardrails.PreserveEnvSummary == nil {
 		c.Guardrails.PreserveEnvSummary = boolPtr(true)
 	}
+	c.PromptFilter = NormalizePromptFilter(c.PromptFilter)
 	if strings.TrimSpace(c.Updater.Repo) == "" {
 		c.Updater.Repo = d.Updater.Repo
 	} else {
@@ -627,6 +774,9 @@ func (c *Config) Validate() error {
 		return err
 	}
 	if err := ValidateToolMode(c.ToolMode); err != nil {
+		return err
+	}
+	if err := ValidatePromptFilter(c.PromptFilter); err != nil {
 		return err
 	}
 	return nil

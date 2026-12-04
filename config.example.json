@@ -49,6 +49,13 @@
     "no_tool_max_cap": true,
     "preserve_env_summary": true
   },
+  "prompt_filter": {
+    "mode": "sanitize",
+    "preserve_env": true,
+    "preserve_project_rules": true,
+    "custom_system_prompt": "",
+    "custom_rules": []
+  },
   "updater": {
     "repo": "zhao060206/quickrelay-studio",
     "mode": "auto",

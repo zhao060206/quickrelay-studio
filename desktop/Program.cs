@@ -825,7 +825,7 @@ namespace QuickRelayStudioDesktop
 
         private void InitializeFormWindow()
         {
-            this.Text = "QuickRelay Studio 2.5.5";
+            this.Text = "QuickRelay Studio 2.5.6";
             this.AutoScaleMode = AutoScaleMode.None;
             this.WindowState = FormWindowState.Normal;
             this.StartPosition = FormStartPosition.CenterScreen;
@@ -1429,6 +1429,10 @@ namespace QuickRelayStudioDesktop
                     await HandleSetWorkModeAsync(reqId, GetDictString(msg, "workMode"));
                     break;
 
+                case "setPromptFilter":
+                    await HandleSetPromptFilterAsync(reqId, GetDictString(msg, "payloadJson"));
+                    break;
+
                 case "clearLogs":
                     lock (_logLock)
                     {
@@ -1554,6 +1558,53 @@ namespace QuickRelayStudioDesktop
                 PushLocalConfigToWeb();
                 Dictionary<string, object> resp = new Dictionary<string, object>();
                 resp["work_mode"] = mode;
+                resp["applied_immediately"] = false;
+                SendApiResponse(reqId, true, _json.Serialize(resp), string.Empty);
+            }
+            catch (Exception ex)
+            {
+                SendApiResponse(reqId, false, "null", ex.Message);
+            }
+        }
+
+        private async Task HandleSetPromptFilterAsync(string reqId, string payloadJson)
+        {
+            string body = string.IsNullOrWhiteSpace(payloadJson) ? "{}" : payloadJson;
+            try
+            {
+                if (_serviceState == "running")
+                {
+                    string raw = await _apiClient.PutRawJsonAsync("/api/prompt-filter", body);
+                    PushLocalConfigToWeb();
+                    SendApiResponse(reqId, true, raw, string.Empty);
+                    return;
+                }
+
+                Dictionary<string, object> pfObj = _json.Deserialize<Dictionary<string, object>>(body);
+                if (pfObj == null)
+                {
+                    pfObj = new Dictionary<string, object>();
+                }
+                string mode = GetDictString(pfObj, "mode").Trim().ToLowerInvariant();
+                if (mode != "off" && mode != "sanitize" && mode != "tools_only")
+                {
+                    mode = "sanitize";
+                }
+                pfObj["mode"] = mode;
+
+                string rawCfg = LoadLocalConfigJsonString();
+                Dictionary<string, object> parsed = _json.Deserialize<Dictionary<string, object>>(rawCfg);
+                if (parsed == null)
+                {
+                    parsed = new Dictionary<string, object>();
+                }
+                parsed["prompt_filter"] = pfObj;
+                string formatted = PrettyPrintConfigDict(parsed);
+                File.WriteAllText(_configPath, formatted, new UTF8Encoding(false));
+                PushLocalConfigToWeb();
+
+                Dictionary<string, object> resp = new Dictionary<string, object>();
+                resp["prompt_filter"] = pfObj;
                 resp["applied_immediately"] = false;
                 SendApiResponse(reqId, true, _json.Serialize(resp), string.Empty);
             }

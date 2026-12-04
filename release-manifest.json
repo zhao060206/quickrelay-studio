@@ -1,15 +1,15 @@
 {
-  "version": "2.5.5",
-  "tag": "v2.5.5",
-  "published_at": "2026-11-27T11:05:26Z",
-  "release_notes": "修复虚拟 Outpost 会话中调用 Read 读取本地图片（或超长帧自动回退）切往 text_bridge 时复用挂起 thread_id 导致云端排队死锁 10 分钟的缺陷：跨通道切换自动反注册原挂起 Outpost 并开启新线程秒回；同时新增续聊旧线程 38s 首字活性自愈，自动重建存量僵死会话。",
-  "release_url": "https://github.com/zhao060206/quickrelay-studio/releases/tag/v2.5.5",
+  "version": "2.5.6",
+  "tag": "v2.5.6",
+  "published_at": "2026-12-04T08:16:27Z",
+  "release_notes": "新增内置提示词拦截与身份脱敏引擎（prompt_filter）：同时覆盖虚拟 Outpost 与 text_bridge 双通道，提供 off（原样）/ sanitize（智能脱敏，默认）/ tools_only（纯工具极简）三档免重启热切换，支持保留 <env> 与项目规范、可选中立附加提示词及自定义关键词/正则/删整行规则，有效缓解外部 Harness 模型身份与云端的认知冲突。",
+  "release_url": "https://github.com/zhao060206/quickrelay-studio/releases/tag/v2.5.6",
   "assets": {
     "windows_amd64": {
-      "name": "QuickRelay-Studio-v2.5.5-win-x64.zip",
-      "size": 8831544,
-      "sha256": "2138e8cd12a1d358696872278d9bbaf4bf1019d2686bf4567d80852fe3a693d0",
-      "url": "https://github.com/zhao060206/quickrelay-studio/releases/download/v2.5.5/QuickRelay-Studio-v2.5.5-win-x64.zip"
+      "name": "QuickRelay-Studio-v2.5.6-win-x64.zip",
+      "size": 8848769,
+      "sha256": "20150a3d98a353e6d9bd162da34ccd19e056017b2f6d0c4c8cb8d817fcd5800c",
+      "url": "https://github.com/zhao060206/quickrelay-studio/releases/download/v2.5.6/QuickRelay-Studio-v2.5.6-win-x64.zip"
     }
   }
 }

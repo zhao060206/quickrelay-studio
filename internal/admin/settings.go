@@ -39,9 +39,10 @@ type settings struct {
 	OAuth              config.OAuth      `json:"oauth"`
 	WebUI            config.WebUI      `json:"webui"`
 	Usage            config.Usage      `json:"usage"`
-	WorkMode         string            `json:"work_mode"`
-	Guardrails       config.Guardrails `json:"guardrails"`
-	Updater          config.Updater    `json:"updater"`
+	WorkMode         string              `json:"work_mode"`
+	Guardrails       config.Guardrails   `json:"guardrails"`
+	PromptFilter     config.PromptFilter `json:"prompt_filter"`
+	Updater          config.Updater      `json:"updater"`
 }
 
 func settingsFromConfig(cfg config.Config) settings {
@@ -62,7 +63,8 @@ func settingsFromConfig(cfg config.Config) settings {
 		SessionReuse: cfg.SessionReuse, SessionTTL: cfg.SessionTTL,
 		ToolMode: config.NormalizeToolMode(cfg.ToolMode), OutpostIdleTTL: idleTTL, OutpostMaxSessions: maxSess,
 		OAuth: cfg.OAuth, WebUI: cfg.WebUI, Usage: cfg.Usage,
-		WorkMode: config.NormalizeWorkMode(cfg.WorkMode), Guardrails: cfg.Guardrails, Updater: cfg.Updater,
+		WorkMode: config.NormalizeWorkMode(cfg.WorkMode), Guardrails: cfg.Guardrails,
+		PromptFilter: config.NormalizePromptFilter(cfg.PromptFilter), Updater: cfg.Updater,
 	}
 }
 
@@ -116,7 +118,8 @@ func (value settings) config(keys []string, path string) config.Config {
 		SessionReuse: value.SessionReuse, SessionTTL: value.SessionTTL,
 		ToolMode: config.NormalizeToolMode(value.ToolMode), OutpostIdleTTL: idleTTL, OutpostMaxSessions: maxSess,
 		OAuth: value.OAuth, WebUI: value.WebUI, Usage: value.Usage,
-		WorkMode: config.NormalizeWorkMode(value.WorkMode), Guardrails: guardrailsCfg, Updater: updaterCfg, Path: path,
+		WorkMode: config.NormalizeWorkMode(value.WorkMode), Guardrails: guardrailsCfg,
+		PromptFilter: config.NormalizePromptFilter(value.PromptFilter), Updater: updaterCfg, Path: path,
 	}
 }
 
@@ -175,6 +178,9 @@ func (value settings) validate() error {
 		return err
 	}
 	if err := config.ValidateToolMode(value.ToolMode); err != nil {
+		return err
+	}
+	if err := config.ValidatePromptFilter(value.PromptFilter); err != nil {
 		return err
 	}
 	if value.OutpostIdleTTL != 0 && (value.OutpostIdleTTL < config.Duration(time.Minute) || value.OutpostIdleTTL > config.Duration(30*time.Minute)) {
@@ -258,6 +264,7 @@ func (s *Server) handleConfigSave(w http.ResponseWriter, r *http.Request) {
 	}
 	s.cfg.SetWorkMode(candidate.WorkMode)
 	s.cfg.SetToolMode(candidate.ToolMode)
+	s.cfg.SetPromptFilter(candidate.PromptFilter)
 	s.saved = candidate
 	s.restartNeeded = true
 	s.writeSettingsLocked(w)
@@ -329,6 +336,39 @@ func (s *Server) handleWorkModeSet(w http.ResponseWriter, r *http.Request) {
 	s.saved = candidate
 	writeJSON(w, http.StatusOK, map[string]any{
 		"work_mode":           mode,
+		"applied_immediately": true,
+	})
+}
+
+// handlePromptFilterSet 热更新内置提示词拦截配置并立即持久化到 config.json，无需重启网关。
+func (s *Server) handlePromptFilterSet(w http.ResponseWriter, r *http.Request) {
+	var input config.PromptFilter
+	if !decodeJSON(w, r, &input, 64<<10) {
+		return
+	}
+	if err := config.ValidatePromptFilter(input); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_prompt_filter", err.Error())
+		return
+	}
+	pf := config.NormalizePromptFilter(input)
+
+	s.configMu.Lock()
+	defer s.configMu.Unlock()
+
+	candidate := s.saved
+	candidate.Path = s.cfg.Path
+	candidate.SetModelAliases(s.saved.GetModelAliases())
+	candidate.PromptFilter = pf
+	if strings.TrimSpace(candidate.Path) != "" {
+		if err := candidate.Save(); err != nil {
+			writeError(w, http.StatusInternalServerError, "config_save_failed", "Could not persist prompt_filter to config.json")
+			return
+		}
+	}
+	s.cfg.SetPromptFilter(pf)
+	s.saved = candidate
+	writeJSON(w, http.StatusOK, map[string]any{
+		"prompt_filter":       pf,
 		"applied_immediately": true,
 	})
 }

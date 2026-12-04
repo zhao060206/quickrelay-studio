@@ -149,6 +149,15 @@
 
           <section id="page-config" class="page" data-i18n-aria-label="settings" aria-label="Settings" hidden>
             <div class="page-intro"><div><h2 data-i18n="serviceSettings">Service settings</h2><p class="muted" data-i18n="settingsIntro">Changes are saved to disk, not hot-reloaded into the running process.</p></div><span class="badge neutral" data-i18n="restartRequired">Restart required after saving</span></div>
+            <article class="panel" id="prompt-filter-panel">
+              <div class="panel-heading"><div><h3>Prompt Filter (Hot-Reload) / 提示词拦截</h3><p class="muted">Applies immediately to both native Outpost and text_bridge without restarting.</p></div><button id="apply-prompt-filter" class="button primary" type="button">Apply now</button></div>
+              <div class="form-grid">
+                <div><label for="pf-mode">Filter mode</label><select id="pf-mode"><option value="sanitize">sanitize — Strip harness identity, keep env &amp; rules</option><option value="tools_only">tools_only — Keep tools &amp; workspace facts only</option><option value="off">off — Pass through raw system prompt</option></select></div>
+                <div><label class="checkbox-label" for="pf-preserve-env"><input id="pf-preserve-env" type="checkbox" checked><span>Keep &lt;env&gt; summary in tools_only</span></label><label class="checkbox-label" for="pf-preserve-rules"><input id="pf-preserve-rules" type="checkbox" checked><span>Keep project rules (CLAUDE.md / AGENTS.md)</span></label></div>
+              </div>
+              <label for="pf-custom-prompt">Optional neutral system prompt</label>
+              <textarea id="pf-custom-prompt" rows="2" autocomplete="off" spellcheck="false" placeholder="Optional short neutral instruction appended in sanitize / tools_only mode"></textarea>
+            </article>
             <form id="config-form" class="stack">
               <article class="panel">
                 <div class="panel-heading"><h3 data-i18n="configuration">Configuration</h3><button id="reload-config" class="button" type="button" data-i18n="reload">Reload</button></div>

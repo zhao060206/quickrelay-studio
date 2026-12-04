@@ -163,6 +163,7 @@ type preparedTurn struct {
 	bridgeActive          bool
 	nativeOutpostActive   bool
 	nativeOutpostFallback bool
+	promptFilter          config.PromptFilter
 	baseHash              string
 	guideHash             string
 	toolHash              string
@@ -417,6 +418,7 @@ func (s *Server) prepareTurn(r *http.Request, req *ChatRequest, protocol, endpoi
 		parallelTools = *req.ParallelToolCalls
 	}
 	workMode := s.cfg.GetWorkMode()
+	promptFilter := s.cfg.GetPromptFilter()
 	isCompact := !isSuggestion && !isTranscript && isCompactionRequest(req, prompt)
 	var bridgePrompt string
 	var bridgeActive bool
@@ -430,9 +432,13 @@ func (s *Server) prepareTurn(r *http.Request, req *ChatRequest, protocol, endpoi
 			bridgeActive = bridgePrompt != ""
 			toolHash = toolProtocolFingerprint(req, choiceMode, choiceName, parallelTools)
 		}
-		leadingGuide = leadingGuidelinesForMode(req.Messages, workMode)
-		fullGuide = callerGuidelinesForMode(req.Messages, workMode)
-		guideHash = shortSHA256(leadingGuide)
+		leadingGuide = leadingGuidelinesWithFilter(req.Messages, workMode, promptFilter)
+		fullGuide = callerGuidelinesWithFilter(req.Messages, workMode, promptFilter)
+		if isDefaultPromptFilter(promptFilter) {
+			guideHash = shortSHA256(leadingGuide)
+		} else {
+			guideHash = shortSHA256(promptFilterSignature(promptFilter) + "\x00" + leadingGuide)
+		}
 	}
 	baseHash := encodeBaseHash(guideHash, toolHash)
 	isAux := isSuggestion || isAuxiliarySideRequest(req, prompt)
@@ -563,6 +569,7 @@ func (s *Server) prepareTurn(r *http.Request, req *ChatRequest, protocol, endpoi
 		choiceName:              choiceName,
 		parallelTools:           parallelTools,
 		bridgeActive:            bridgeActive,
+		promptFilter:            promptFilter,
 		baseHash:                baseHash,
 		guideHash:               guideHash,
 		toolHash:                toolHash,
@@ -602,7 +609,7 @@ func (s *Server) prepareTurn(r *http.Request, req *ChatRequest, protocol, endpoi
 	var images []ImageAttachment
 	if s.cfg.SessionReuse && !isAux && resumeSource != nil && resumeSource.threadID != "" {
 		if delta, ok := resumeSource.delta(req.Messages); ok {
-			deltaGuide := deltaDeveloperGuidelinesForMode(delta, workMode)
+			deltaGuide := deltaDeveloperGuidelinesWithFilter(delta, workMode, promptFilter)
 			deltaFormatted, deltaImages, dErr := formatResumeDeltaSplitWithImages(ctx, req.Messages, delta)
 			if dErr != nil && errors.Is(dErr, ErrInvalidAttachment) {
 				t.Close()

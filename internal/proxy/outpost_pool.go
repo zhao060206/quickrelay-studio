@@ -73,6 +73,7 @@ type outpostSession struct {
 
 	tools              *outpostToolRegistry
 	registered         bool
+	promptFilterSig    string
 	pendingCalls       []string
 	emittedTextPrefix  string
 	currentMessageID   string
@@ -715,8 +716,9 @@ func (p *outpostPool) openSession(
 		threadID:    threadID,
 		workingID:   workingID,
 		devName:     devName,
-		conn:        conn,
-		tools:       reg,
+		conn:            conn,
+		tools:           reg,
+		promptFilterSig: promptFilterSignature(turn.promptFilter),
 	}
 	osess.startReader()
 
@@ -931,6 +933,13 @@ func (p *outpostPool) RunTurn(ctx context.Context, turn *preparedTurn, sess *Ses
 		}
 		return ChatResult{}, err
 	}
+	workMode := turn.server.cfg.GetWorkMode()
+	promptFilter := turn.promptFilter
+	if strings.TrimSpace(promptFilter.Mode) == "" {
+		promptFilter = turn.server.cfg.GetPromptFilter()
+	}
+	pfSig := promptFilterSignature(promptFilter)
+	input.SystemPrompt = applyPromptFilter(input.SystemPrompt, workMode, promptFilter)
 	reg := newOutpostToolRegistry(turn.req)
 	if reg.empty() {
 		return ChatResult{}, fmt.Errorf("%w: no client tools declared", ErrOutpostUnsupported)
@@ -963,7 +972,9 @@ func (p *outpostPool) RunTurn(ctx context.Context, turn *preparedTurn, sess *Ses
 						}
 						resumingPendingTools = true
 					}
-				} else if !input.RawTailHasTools && (candidate.expectedPrefixHash == "" || candidate.expectedPrefixHash == input.HistoryPrefixHash) {
+				} else if !input.RawTailHasTools &&
+					(candidate.expectedPrefixHash == "" || candidate.expectedPrefixHash == input.HistoryPrefixHash) &&
+					(candidate.promptFilterSig == "" || candidate.promptFilterSig == pfSig) {
 					osess = candidate
 					if convKey != "" {
 						osess.convKey = convKey

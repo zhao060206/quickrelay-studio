@@ -600,7 +600,7 @@
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
       </div>
       <span class="brand-name">QuickRelay</span>
-      <span class="brand-meta" id="brandVersion">2.5.5</span>
+      <span class="brand-meta" id="brandVersion">2.5.6</span>
     </div>
 
     <nav class="nav-group" id="navMenu">
@@ -690,6 +690,11 @@
           <button class="seg-btn active" data-mode="general" title="综合协作：代码与通用文档兼顾">综合</button>
           <button class="seg-btn" data-mode="document" title="文档办公：专为论文审稿与 Word/PDF 办公防拒答优化">文档办公</button>
           <button class="seg-btn" data-mode="coding" title="代码工程：完整保留编程脚手架协作指导">代码</button>
+        </div>
+        <div class="seg-group" id="topPromptFilterSeg" title="内置提示词拦截模式（免重启热生效，同时覆盖 Outpost 与文本桥）">
+          <button class="seg-btn" data-pfmode="off" title="关闭拦截：原样透传外部 Harness 系统提示词">原样</button>
+          <button class="seg-btn active" data-pfmode="sanitize" title="智能身份脱敏：掩盖外部 Harness 身份宣言，保留环境与项目规则">脱敏</button>
+          <button class="seg-btn" data-pfmode="tools_only" title="纯工具极简：彻底拦截外部默认系统提示词，只传工具与工作区事实">纯工具</button>
         </div>
         <button class="top-quota-pill" id="topQuotaPill" title="查看账号池配额明细">
           <span class="dot"></span>
@@ -1482,6 +1487,65 @@
           <div class="card">
             <div class="card-head">
               <div>
+                <h2 class="card-title">提示词拦截与身份脱敏 (prompt_filter)</h2>
+                <div class="field-hint" style="margin-top:2px;">同时覆盖虚拟 Outpost 与文本桥双通道，掩盖外部 Harness 模型身份宣称以降低认知冲突（支持免重启热更新）</div>
+              </div>
+              <button class="btn btn-sm btn-primary" id="btnApplyPromptFilter">立即热生效</button>
+            </div>
+            <div class="form-grid">
+              <div class="field" style="grid-column:1/-1;">
+                <label class="field-label">提示词拦截模式 (prompt_filter.mode)</label>
+                <select class="select" id="cfgPromptFilterMode">
+                  <option value="sanitize">智能身份脱敏 (sanitize) — 掩盖外部 Harness 身份宣言，保留环境与项目规则（推荐）</option>
+                  <option value="tools_only">纯工具极简 (tools_only) — 彻底拦截外部默认系统提示词，只保留工具与工作区事实</option>
+                  <option value="off">关闭拦截 (off) — 原样透传外部客户端系统提示词</option>
+                </select>
+                <span class="field-hint" id="promptFilterHint">智能身份脱敏：移除/中性化 Claude Code、Codex、Cursor、Cline 等外部身份宣言与计费头，完整保留工作目录与项目规则。</span>
+              </div>
+              <div class="field">
+                <div class="switch-row">
+                  <div>
+                    <div class="field-label">纯工具模式保留 &lt;env&gt; 环境摘要</div>
+                    <div class="field-hint">在 tools_only 下自动打捞当前工作目录、系统平台与日期信息</div>
+                  </div>
+                  <label class="toggle">
+                    <input type="checkbox" id="cfgPfPreserveEnv" checked />
+                    <span class="toggle-track"></span>
+                  </label>
+                </div>
+              </div>
+              <div class="field">
+                <div class="switch-row">
+                  <div>
+                    <div class="field-label">纯工具模式保留项目规则</div>
+                    <div class="field-hint">自动打捞 CLAUDE.md / AGENTS.md / &lt;user_instructions&gt; 等自有项目约束</div>
+                  </div>
+                  <label class="toggle">
+                    <input type="checkbox" id="cfgPfPreserveRules" checked />
+                    <span class="toggle-track"></span>
+                  </label>
+                </div>
+              </div>
+              <div class="field" style="grid-column:1/-1;">
+                <label class="field-label">自定义中立附加提示词（可选，prompt_filter.custom_system_prompt）</label>
+                <textarea class="textarea" id="cfgPfCustomPrompt" rows="2" placeholder="例如：始终使用简洁的简体中文回复，优先使用专用读写工具而非 Shell 命令（留空则不追加）"></textarea>
+              </div>
+              <div class="field" style="grid-column:1/-1;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
+                  <div>
+                    <div class="field-label">自定义拦截 / 替换规则 (prompt_filter.custom_rules)</div>
+                    <div class="field-hint">按顺序对系统提示词执行屏蔽或替换；留空“替换为”表示直接删除命中内容，勾选“删整行”可移除整行</div>
+                  </div>
+                  <button class="btn btn-sm" type="button" id="btnAddPfRule">+ 新增规则</button>
+                </div>
+                <div id="pfRulesList" style="display:flex;flex-direction:column;gap:8px;"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
                 <h2 class="card-title">软件更新与国内源降级 (updater)</h2>
                 <div class="field-hint" style="margin-top:2px;">优先从 GitHub 检测与下载，网络受限时自动降级国内加速源</div>
               </div>
@@ -1567,7 +1631,7 @@
     <div class="modal-body" id="updateModalBody">
       <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;background:var(--bg-deep);border:1px solid var(--border-hair);border-radius:10px;padding:12px 14px;">
         <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;">
-          <span style="font-size:12.5px;color:var(--text-secondary);">当前版本：<strong class="mono" id="updCurVer" style="color:var(--text-primary);">2.5.5</strong></span>
+          <span style="font-size:12.5px;color:var(--text-secondary);">当前版本：<strong class="mono" id="updCurVer" style="color:var(--text-primary);">2.5.6</strong></span>
           <span style="font-size:12.5px;color:var(--text-secondary);">最新版本：<strong class="mono" id="updLatestVer" style="color:var(--accent-ink);">--</strong></span>
           <span class="keycap" id="updSourceTag" style="display:none;">--</span>
         </div>
@@ -1665,7 +1729,8 @@
     updateStatus: null,
     updatePollTimer: null,
     updateAutoChecked: false,
-    workMode: "general"
+    workMode: "general",
+    promptFilter: { mode: "sanitize", preserve_env: true, preserve_project_rules: true, custom_system_prompt: "", custom_rules: [] }
   };
 
   function $(id) { return document.getElementById(id); }
@@ -1987,6 +2052,7 @@
       const res = await callHostApi("getStatus");
       state.statusData = res;
       if (res && res.work_mode) renderWorkModeUi(res.work_mode);
+      if (res && res.prompt_filter) renderPromptFilterUi(res.prompt_filter, false);
       renderPoolMetrics();
     } catch (_) {}
   }
@@ -3443,6 +3509,7 @@
       if ($("cfgUpdaterRepo")) $("cfgUpdaterRepo").value = upd.repo || "zhao060206/quickrelay-studio";
       if ($("cfgUpdaterMirror")) $("cfgUpdaterMirror").value = upd.custom_mirror || "";
       renderWorkModeUi(obj.work_mode || state.workMode || "general");
+      renderPromptFilterUi(obj.prompt_filter || state.promptFilter, true);
       $("cfgRawJson").value = JSON.stringify(obj, null, 2);
     } catch (e) { showToast("error", "配置解析失败: " + e.message); }
   }
@@ -3453,6 +3520,133 @@
     coding: "代码工程模式：保留完整前端/后端开发协作引导、脚手架分步建议与命令行调用偏好。"
   };
   const WORK_MODE_LABELS = { general: "综合协作", document: "文档办公", coding: "代码工程" };
+  const PF_MODE_HINTS = {
+    off: "关闭拦截：原样透传外部客户端发来的完整系统提示词，不做身份改写或裁剪。",
+    sanitize: "智能身份脱敏（推荐）：自动剥离计费归属头并中性化 Claude Code、Codex、Cursor、Cline、Roo、OpenCode 等模型身份宣称，完整保留工作目录、项目规则与工具协议。",
+    tools_only: "纯工具极简：彻底屏蔽外部 Harness 默认长篇系统提示词，仅保留工具路由、环境摘要（可选）与用户项目规范/自定义短提示词，认知冲突最低、首轮上下文最轻。"
+  };
+  const PF_MODE_LABELS = { off: "原样透传", sanitize: "智能脱敏", tools_only: "纯工具极简" };
+
+  function normalizePfModeUi(m) {
+    const v = String(m || "").trim().toLowerCase();
+    return (v === "off" || v === "tools_only") ? v : "sanitize";
+  }
+
+  function normalizePromptFilterUi(raw) {
+    const pf = raw && typeof raw === "object" ? raw : {};
+    const rules = Array.isArray(pf.custom_rules) ? pf.custom_rules.map((r) => ({
+      pattern: String((r && r.pattern) || ""),
+      replacement: String((r && r.replacement) || ""),
+      regex: !!(r && r.regex),
+      drop_line: !!(r && r.drop_line)
+    })).filter((r) => r.pattern.trim() !== "") : [];
+    return {
+      mode: normalizePfModeUi(pf.mode),
+      preserve_env: pf.preserve_env !== false,
+      preserve_project_rules: pf.preserve_project_rules !== false,
+      custom_system_prompt: String(pf.custom_system_prompt || ""),
+      custom_rules: rules
+    };
+  }
+
+  function renderPfRulesRows(rules) {
+    const box = $("pfRulesList");
+    if (!box) return;
+    if (!rules || !rules.length) {
+      box.innerHTML = `<div class="field-hint" style="padding:8px 10px;border:1px dashed var(--border-hair);border-radius:8px;">暂无自定义规则（点击右上角“+ 新增规则”可屏蔽任意外部 Harness 特定词句或正则）。</div>`;
+      return;
+    }
+    box.innerHTML = rules.map((r, idx) => `
+      <div class="pf-rule-row" data-idx="${idx}" style="display:grid;grid-template-columns:1.2fr 1fr auto auto auto;gap:8px;align-items:center;padding:8px;border:1px solid var(--border-hair);border-radius:8px;background:var(--bg-deep);">
+        <input class="input mono pf-r-pat" placeholder="匹配词或正则" value="${escapeHtml(r.pattern)}" />
+        <input class="input mono pf-r-rep" placeholder="替换为（留空=删除）" value="${escapeHtml(r.replacement)}" />
+        <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--text-secondary);white-space:nowrap;cursor:pointer;">
+          <input type="checkbox" class="pf-r-regex" ${r.regex ? "checked" : ""} /> 正则
+        </label>
+        <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--text-secondary);white-space:nowrap;cursor:pointer;">
+          <input type="checkbox" class="pf-r-drop" ${r.drop_line ? "checked" : ""} /> 删整行
+        </label>
+        <button class="btn btn-sm btn-danger pf-r-del" type="button">删除</button>
+      </div>
+    `).join("");
+    box.querySelectorAll(".pf-r-del").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const cur = collectPromptFilterFromForm();
+        const row = btn.closest(".pf-rule-row");
+        const i = Number(row && row.getAttribute("data-idx"));
+        if (!Number.isNaN(i)) {
+          const domRows = Array.from(box.querySelectorAll(".pf-rule-row"));
+          const next = domRows.filter((_, idx2) => idx2 !== i).map((el) => ({
+            pattern: el.querySelector(".pf-r-pat").value,
+            replacement: el.querySelector(".pf-r-rep").value,
+            regex: !!el.querySelector(".pf-r-regex").checked,
+            drop_line: !!el.querySelector(".pf-r-drop").checked
+          }));
+          renderPfRulesRows(next);
+          state.promptFilter = Object.assign({}, cur, { custom_rules: next.filter((x) => x.pattern.trim() !== "") });
+        }
+      });
+    });
+  }
+
+  function collectPromptFilterFromForm() {
+    const mode = ($("cfgPromptFilterMode") && normalizePfModeUi($("cfgPromptFilterMode").value)) || normalizePfModeUi(state.promptFilter && state.promptFilter.mode);
+    const rules = [];
+    const box = $("pfRulesList");
+    if (box) {
+      box.querySelectorAll(".pf-rule-row").forEach((row) => {
+        const pat = (row.querySelector(".pf-r-pat").value || "").trim();
+        if (!pat) return;
+        rules.push({
+          pattern: pat,
+          replacement: row.querySelector(".pf-r-rep").value || "",
+          regex: !!row.querySelector(".pf-r-regex").checked,
+          drop_line: !!row.querySelector(".pf-r-drop").checked
+        });
+      });
+    } else if (state.promptFilter && Array.isArray(state.promptFilter.custom_rules)) {
+      rules.push(...state.promptFilter.custom_rules);
+    }
+    return {
+      mode,
+      preserve_env: $("cfgPfPreserveEnv") ? !!$("cfgPfPreserveEnv").checked : true,
+      preserve_project_rules: $("cfgPfPreserveRules") ? !!$("cfgPfPreserveRules").checked : true,
+      custom_system_prompt: ($("cfgPfCustomPrompt") ? $("cfgPfCustomPrompt").value : (state.promptFilter.custom_system_prompt || "")).trim(),
+      custom_rules: rules
+    };
+  }
+
+  function renderPromptFilterUi(pfRaw, updateFormFields) {
+    const pf = normalizePromptFilterUi(pfRaw);
+    state.promptFilter = pf;
+    const seg = $("topPromptFilterSeg");
+    if (seg) {
+      seg.querySelectorAll(".seg-btn").forEach((b) => b.classList.toggle("active", b.getAttribute("data-pfmode") === pf.mode));
+    }
+    if ($("cfgPromptFilterMode")) $("cfgPromptFilterMode").value = pf.mode;
+    if ($("promptFilterHint")) $("promptFilterHint").textContent = PF_MODE_HINTS[pf.mode] || PF_MODE_HINTS.sanitize;
+    if (updateFormFields) {
+      if ($("cfgPfPreserveEnv")) $("cfgPfPreserveEnv").checked = pf.preserve_env !== false;
+      if ($("cfgPfPreserveRules")) $("cfgPfPreserveRules").checked = pf.preserve_project_rules !== false;
+      if ($("cfgPfCustomPrompt")) $("cfgPfCustomPrompt").value = pf.custom_system_prompt || "";
+      renderPfRulesRows(pf.custom_rules);
+    }
+  }
+
+  async function applyPromptFilterNow(overrideMode) {
+    const pf = collectPromptFilterFromForm();
+    if (overrideMode) pf.mode = normalizePfModeUi(overrideMode);
+    renderPromptFilterUi(pf, !overrideMode);
+    try {
+      const res = await callHostApi("setPromptFilter", { payloadJson: JSON.stringify(pf) });
+      const savedPf = (res && res.prompt_filter) || pf;
+      renderPromptFilterUi(savedPf, true);
+      const imm = res && res.applied_immediately;
+      showToast("success", `提示词拦截已切换为「${PF_MODE_LABELS[savedPf.mode] || savedPf.mode}」${imm ? "（免重启已热生效）" : "（已写入配置）"}`);
+    } catch (err) {
+      showToast("error", "更新提示词拦截失败: " + err.message);
+    }
+  }
 
   function normalizeWorkModeUi(m) {
     const v = String(m || "").trim().toLowerCase();
@@ -3502,6 +3696,7 @@
       no_tool_max_cap: $("cfgGuardNoToolMax") ? !!$("cfgGuardNoToolMax").checked : true,
       preserve_env_summary: $("cfgGuardPreserveEnv") ? !!$("cfgGuardPreserveEnv").checked : true
     };
+    baseObj.prompt_filter = collectPromptFilterFromForm();
     baseObj.updater = {
       mode: ($("cfgUpdaterMode") && $("cfgUpdaterMode").value) || "auto",
       repo: ($("cfgUpdaterRepo") && $("cfgUpdaterRepo").value.trim()) || "zhao060206/quickrelay-studio",
@@ -3532,6 +3727,41 @@
   }
   if ($("cfgWorkMode")) {
     $("cfgWorkMode").addEventListener("change", (e) => renderWorkModeUi(e.target.value));
+  }
+  if ($("topPromptFilterSeg")) {
+    $("topPromptFilterSeg").addEventListener("click", (e) => {
+      const btn = e.target.closest(".seg-btn");
+      if (!btn) return;
+      applyPromptFilterNow(btn.getAttribute("data-pfmode"));
+    });
+  }
+  if ($("cfgPromptFilterMode")) {
+    $("cfgPromptFilterMode").addEventListener("change", (e) => {
+      const pf = collectPromptFilterFromForm();
+      pf.mode = normalizePfModeUi(e.target.value);
+      renderPromptFilterUi(pf, false);
+    });
+  }
+  if ($("btnApplyPromptFilter")) {
+    $("btnApplyPromptFilter").addEventListener("click", () => applyPromptFilterNow());
+  }
+  if ($("btnAddPfRule")) {
+    $("btnAddPfRule").addEventListener("click", () => {
+      const box = $("pfRulesList");
+      const current = [];
+      if (box) {
+        box.querySelectorAll(".pf-rule-row").forEach((row) => {
+          current.push({
+            pattern: row.querySelector(".pf-r-pat").value || "",
+            replacement: row.querySelector(".pf-r-rep").value || "",
+            regex: !!row.querySelector(".pf-r-regex").checked,
+            drop_line: !!row.querySelector(".pf-r-drop").checked
+          });
+        });
+      }
+      current.push({ pattern: "", replacement: "", regex: false, drop_line: false });
+      renderPfRulesRows(current);
+    });
   }
   $("btnToggleRawJson").addEventListener("click", () => {
     const wrap = $("rawJsonWrap");
@@ -3613,8 +3843,8 @@
   function renderUpdateCheckResult(res) {
     if (!res) return;
     state.updateCheckResult = res;
-    $("updCurVer").textContent = "v" + (res.current_version || "2.5.5");
-    $("brandVersion").textContent = res.current_version || "2.5.5";
+    $("updCurVer").textContent = "v" + (res.current_version || "2.5.6");
+    $("brandVersion").textContent = res.current_version || "2.5.6";
     $("updLatestVer").textContent = res.latest_version ? ("v" + res.latest_version) : "--";
 
     const srcTag = $("updSourceTag");

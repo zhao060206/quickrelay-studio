@@ -748,7 +748,21 @@ function renderQuota(quota) {
 function renderConfig(data) {
   state.config = data;
   elements["config-json"].value = JSON.stringify(data.settings || {}, null, 2);
+  renderPromptFilterControls(data.settings?.prompt_filter);
   renderConfigMetadata(data);
+}
+
+function renderPromptFilterControls(pf) {
+  const modeEl = document.getElementById("pf-mode");
+  if (!modeEl) return;
+  const cur = pf && typeof pf === "object" ? pf : {};
+  modeEl.value = (cur.mode === "off" || cur.mode === "tools_only") ? cur.mode : "sanitize";
+  const envEl = document.getElementById("pf-preserve-env");
+  const rulesEl = document.getElementById("pf-preserve-rules");
+  const customEl = document.getElementById("pf-custom-prompt");
+  if (envEl) envEl.checked = cur.preserve_env !== false;
+  if (rulesEl) rulesEl.checked = cur.preserve_project_rules !== false;
+  if (customEl) customEl.value = cur.custom_system_prompt || "";
 }
 
 function renderConfigMetadata(data) {
@@ -1079,6 +1093,37 @@ elements["clear-api-keys"].addEventListener("change", () => {
   elements["replacement-api-keys"].disabled = elements["clear-api-keys"].checked;
   if (elements["clear-api-keys"].checked) elements["replacement-api-keys"].value = "";
 });
+
+const applyPfBtn = document.getElementById("apply-prompt-filter");
+if (applyPfBtn) {
+  applyPfBtn.addEventListener("click", async () => {
+    const generation = state.generation;
+    let existingRules = [];
+    try {
+      const parsed = JSON.parse(elements["config-json"].value || "{}");
+      if (Array.isArray(parsed?.prompt_filter?.custom_rules)) existingRules = parsed.prompt_filter.custom_rules;
+    } catch {}
+    const body = {
+      mode: document.getElementById("pf-mode")?.value || "sanitize",
+      preserve_env: !!document.getElementById("pf-preserve-env")?.checked,
+      preserve_project_rules: !!document.getElementById("pf-preserve-rules")?.checked,
+      custom_system_prompt: (document.getElementById("pf-custom-prompt")?.value || "").trim(),
+      custom_rules: existingRules
+    };
+    applyPfBtn.disabled = true;
+    try {
+      const res = await requestJSON("/api/prompt-filter", { method: "PUT", body });
+      if (!state.authenticated || generation !== state.generation) return;
+      renderPromptFilterControls(res?.prompt_filter || body);
+      await loadConfig();
+      showMessage("settingsSaved", "success");
+    } catch (error) {
+      reportError(error);
+    } finally {
+      applyPfBtn.disabled = false;
+    }
+  });
+}
 
 elements["config-form"].addEventListener("submit", async event => {
   event.preventDefault();
